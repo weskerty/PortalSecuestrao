@@ -51,10 +51,21 @@ nft add element inet fw4 ps_m "{ $M }" && echo '{"ok":true}' && exit 0
 fi
 echo '{"ok":false,"err":"No consigo identificar tu dispositivo, reintenta"}'
 X
-cat > $W/cgi-bin/r <<X
+cat > $W/cgi-bin/r <<'X'
 #!/bin/sh
-printf 'Status: 302 Found\r\nLocation: http://$N.1/\r\nCache-Control: no-store\r\n\r\n'
+M=$(awk -v i="$REMOTE_ADDR" '$1==i&&$3=="0x2"&&$6=="ps0"{print $4}' /proc/net/arp)
+if [ -n "$M" ] && nft get element inet fw4 ps_m "{ $M }" >/dev/null 2>&1; then
+case "$REQUEST_URI" in
+*generate_204*|*gen_204*) printf 'Status: 204 No Content\r\n\r\n';;
+*connecttest.txt*) printf 'Content-Type: text/plain\r\n\r\nMicrosoft Connect Test';;
+*ncsi.txt*) printf 'Content-Type: text/plain\r\n\r\nMicrosoft NCSI';;
+*) printf 'Content-Type: text/html\r\n\r\n<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>';;
+esac
+exit 0
+fi
+printf 'Status: 302 Found\r\nLocation: http://@N@.1/\r\nCache-Control: no-store\r\n\r\n'
 X
+sed -i "s/@N@/$N/" $W/cgi-bin/r
 chmod 755 $W/cgi-bin/auth $W/cgi-bin/r
 
 cat > $F <<X
@@ -84,7 +95,7 @@ set ps_d {
 chain ps_n {
 	type nat hook prerouting priority dstnat - 5; policy accept;
 	iifname "ps0" meta l4proto { tcp, udp } th dport 53 redirect to :53
-	iifname "ps0" tcp dport 80 ether saddr != @ps_m redirect to :80
+	iifname "ps0" tcp dport 80 redirect to :80
 }
 chain ps_f {
 	type filter hook forward priority filter - 5; policy accept;
@@ -125,7 +136,7 @@ uci set dhcp.gst.leasetime=2h
 uci -q delete dhcp.ps_s
 uci set dhcp.ps_s=ipset
 uci add_list dhcp.ps_s.name=ps_a4
-for X in $D captive.apple.com connectivitycheck.gstatic.com clients3.google.com msftconnecttest.com msftncsi.com; do uci add_list dhcp.ps_s.domain=$X; done
+for X in $D; do uci add_list dhcp.ps_s.domain=$X; done
 
 uci -q delete firewall.ps_z
 uci set firewall.ps_z=zone
